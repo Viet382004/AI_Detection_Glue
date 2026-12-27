@@ -1,28 +1,42 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
-using System.IO;
-using System.Text;
 using System.Windows.Forms;
+using AI_DETECT_GLUE.Controllers;
+using AI_DETECT_GLUE.Models;
 
 namespace AI_DETECT_GLUE.Forms
 {
     public partial class HistoryForm : Form
     {
+        private readonly HistoryController _controller;
+        private List<CycleRecord> _currentRecords = new List<CycleRecord>();
+
         public HistoryForm()
         {
             InitializeComponent();
+            _controller = new HistoryController();
             cboResultFilter.SelectedIndex = 0;
-            LoadSampleHistory();
+            LoadHistory();
         }
 
-        private void LoadSampleHistory()
+        private void LoadHistory(string filter = null)
         {
+            _currentRecords = _controller.Search(filter);
             dgvHistory.Rows.Clear();
-            dgvHistory.Rows.Add("CYC-0104", "2026-12-26 20:51:04", "2026-12-26 20:51:12", "Có", "Hoàn thành", "IOT-9921", "OK", "Đủ điều kiện quy trình");
-            dgvHistory.Rows.Add("CYC-0103", "2026-12-26 20:49:52", "2026-12-26 20:50:05", "Có", "Không", "-", "NG2 - UV Not Run", "Model vào máy nhưng không có tín hiệu UV hoàn thành");
-            dgvHistory.Rows.Add("CYC-0102", "2026-12-26 20:48:41", "2026-12-26 20:48:49", "Không", "Không", "-", "NG1 - Skip Machine", "Model rời LEFT đi thẳng sang RIGHT, bỏ qua máy");
-            dgvHistory.Rows.Add("CYC-0101", "2026-12-26 20:47:11", "2026-12-26 20:47:20", "Có", "Hoàn thành", "IOT-9920", "OK", "Đủ điều kiện quy trình");
-            dgvHistory.Rows.Add("CYC-0100", "2026-12-26 20:45:30", "2026-12-26 20:45:39", "Chưa xác định", "Hoàn thành", "IOT-9919", "UNKNOWN", "Camera mất dấu model khi vào cửa máy");
+
+            foreach (var r in _currentRecords)
+            {
+                dgvHistory.Rows.Add(
+                    r.CycleId,
+                    r.TStart.ToString("yyyy-MM-dd HH:mm:ss"),
+                    r.TEnd.ToString("yyyy-MM-dd HH:mm:ss"),
+                    r.InMachine == EvidenceStatus.Yes ? "Có" : (r.InMachine == EvidenceStatus.No ? "Không" : "Chưa xác định"),
+                    r.UvCompleted == EvidenceStatus.Yes ? "Hoàn thành" : "Không",
+                    r.IoTCycleId,
+                    r.ResultDisplayText,
+                    r.Reason);
+            }
 
             foreach (DataGridViewRow row in dgvHistory.Rows)
             {
@@ -38,19 +52,7 @@ namespace AI_DETECT_GLUE.Forms
 
         private void btnSearch_Click(object sender, EventArgs e)
         {
-            LoadSampleHistory();
-            string filter = Convert.ToString(cboResultFilter.SelectedItem);
-            if (filter != "Tất cả")
-            {
-                for (int i = dgvHistory.Rows.Count - 1; i >= 0; i--)
-                {
-                    var val = Convert.ToString(dgvHistory.Rows[i].Cells["colRes"].Value);
-                    if (val == null || !val.StartsWith(filter))
-                    {
-                        dgvHistory.Rows.RemoveAt(i);
-                    }
-                }
-            }
+            LoadHistory(Convert.ToString(cboResultFilter.SelectedItem));
         }
 
         private void btnExportCsv_Click(object sender, EventArgs e)
@@ -61,21 +63,7 @@ namespace AI_DETECT_GLUE.Forms
                 sfd.FileName = $"OP1_History_{DateTime.Now:yyyyMMdd_HHmmss}.csv";
                 if (sfd.ShowDialog() == DialogResult.OK)
                 {
-                    var sb = new StringBuilder();
-                    sb.AppendLine("CycleID,T_Start,T_End,InMachine,UvDone,IoTCycleID,Result,Reason");
-                    foreach (DataGridViewRow row in dgvHistory.Rows)
-                    {
-                        sb.AppendLine(string.Join(",",
-                            row.Cells[0].Value,
-                            row.Cells[1].Value,
-                            row.Cells[2].Value,
-                            row.Cells[3].Value,
-                            row.Cells[4].Value,
-                            row.Cells[5].Value,
-                            row.Cells[6].Value,
-                            $"\"{row.Cells[7].Value}\""));
-                    }
-                    File.WriteAllText(sfd.FileName, sb.ToString(), Encoding.UTF8);
+                    _controller.ExportCsv(sfd.FileName, _currentRecords);
                     MessageBox.Show("Đã xuất file CSV thành công!", "Thông báo",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }

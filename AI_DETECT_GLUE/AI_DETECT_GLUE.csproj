@@ -79,9 +79,21 @@
       <DependentUpon>HistoryForm.cs</DependentUpon>
     </Compile>
     <Compile Include="Program.cs" />
-    <Compile Include="Services\AppSettingsService.cs" />
+    <Compile Include="Models\AppSettingsData.cs" />
+    <Compile Include="Models\RoiConfigData.cs" />
+    <Compile Include="Models\InspectionModels.cs" />
+    <Compile Include="Helpers\JsonFileHelper.cs" />
+    <Compile Include="Helpers\RoiGeometryHelper.cs" />
+    <Compile Include="Repositories\AppSettingsRepository.cs" />
+    <Compile Include="Repositories\RoiConfigRepository.cs" />
+    <Compile Include="Repositories\IoTRepository.cs" />
+    <Compile Include="Repositories\HistoryRepository.cs" />
     <Compile Include="Services\CameraService.cs" />
-    <Compile Include="Services\RoiConfigService.cs" />
+    <Compile Include="Services\CycleStateMachineService.cs" />
+    <Compile Include="Controllers\MainInspectionController.cs" />
+    <Compile Include="Controllers\RoiConfigController.cs" />
+    <Compile Include="Controllers\SettingsController.cs" />
+    <Compile Include="Controllers\HistoryController.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <EmbeddedResource Include="Forms\MainForm.resx">
       <DependentUpon>MainForm.cs</DependentUpon>

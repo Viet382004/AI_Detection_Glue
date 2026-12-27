@@ -87,7 +87,6 @@ namespace AI_DETECT_GLUE.Forms
             this.picCanvas.Size = new System.Drawing.Size(842, 613);
             this.picCanvas.TabIndex = 0;
             this.picCanvas.TabStop = false;
-            this.picCanvas.Click += new System.EventHandler(this.picCanvas_Click);
             this.picCanvas.Paint += new System.Windows.Forms.PaintEventHandler(this.picCanvas_Paint);
             this.picCanvas.MouseDown += new System.Windows.Forms.MouseEventHandler(this.picCanvas_MouseDown);
             this.picCanvas.MouseMove += new System.Windows.Forms.MouseEventHandler(this.picCanvas_MouseMove);

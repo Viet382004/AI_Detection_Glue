@@ -1,17 +1,21 @@
 using System;
+using System.Drawing;
 using System.Windows.Forms;
-using AI_DETECT_GLUE.Services;
+using AI_DETECT_GLUE.Controllers;
+using AI_DETECT_GLUE.Models;
 
 namespace AI_DETECT_GLUE.Forms
 {
     public partial class SettingsForm : Form
     {
+        private readonly SettingsController _controller;
         private AppSettingsData _settings;
 
         public SettingsForm()
         {
             InitializeComponent();
             SetupLabelsAndStyles();
+            _controller = new SettingsController();
             LoadSettings();
         }
 
@@ -48,23 +52,23 @@ namespace AI_DETECT_GLUE.Forms
             var lbl = new Label
             {
                 Text = text,
-                Location = new System.Drawing.Point(x, y),
+                Location = new Point(x, y),
                 AutoSize = true,
-                ForeColor = System.Drawing.Color.FromArgb(200, 212, 228)
+                ForeColor = Color.FromArgb(200, 212, 228)
             };
             parent.Controls.Add(lbl);
         }
 
         private void StyleTextBox(TextBox tb)
         {
-            tb.BackColor = System.Drawing.Color.FromArgb(20, 24, 31);
-            tb.ForeColor = System.Drawing.Color.WhiteSmoke;
+            tb.BackColor = Color.FromArgb(20, 24, 31);
+            tb.ForeColor = Color.WhiteSmoke;
             tb.BorderStyle = BorderStyle.FixedSingle;
         }
 
         private void LoadSettings()
         {
-            _settings = AppSettingsService.Load();
+            _settings = _controller.LoadSettings();
 
             txtModelPath.Text = _settings.ModelPath;
             numConf.Value = Math.Max(numConf.Minimum, Math.Min(numConf.Maximum, _settings.Confidence));
@@ -100,13 +104,24 @@ namespace AI_DETECT_GLUE.Forms
             }
         }
 
-        private void btnTestSql_Click(object sender, EventArgs e)
+        private async void btnTestSql_Click(object sender, EventArgs e)
         {
-            MessageBox.Show(
-                $"Chức năng Test Connection sẽ truy vấn bảng {txtIoTTable.Text} khi tích hợp tầng Data/Database.\n\nChuỗi kết nối:\n{txtSqlConn.Text}",
-                "SQL Connection Test",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
+            btnTestSql.Enabled = false;
+            btnTestSql.Text = "Testing...";
+            try
+            {
+                var result = await _controller.TestSqlConnectionAsync(txtSqlConn.Text.Trim(), txtIoTTable.Text.Trim());
+                MessageBox.Show(
+                    result.Message,
+                    "SQL Connection Test",
+                    MessageBoxButtons.OK,
+                    result.Success ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            }
+            finally
+            {
+                btnTestSql.Enabled = true;
+                btnTestSql.Text = "Test Connection";
+            }
         }
 
         private void btnSave_Click(object sender, EventArgs e)
@@ -131,7 +146,7 @@ namespace AI_DETECT_GLUE.Forms
             _settings.SaveNgSnapshot = chkSaveNgSnapshot.Checked;
             _settings.SnapshotDir = txtSnapshotDir.Text.Trim();
 
-            AppSettingsService.Save(_settings);
+            _controller.SaveSettings(_settings);
 
             MessageBox.Show("Đã lưu cấu hình hệ thống!", "Thông báo",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);

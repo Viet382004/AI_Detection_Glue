@@ -460,7 +460,6 @@ namespace AI_DETECT_GLUE.Forms
             this.grpCycleInfo.TabIndex = 2;
             this.grpCycleInfo.TabStop = false;
             this.grpCycleInfo.Text = "Trạng thái Chu trình (State Machine & IoT)";
-            this.grpCycleInfo.Enter += new System.EventHandler(this.grpCycleInfo_Enter);
             // 
             // pnlResultBanner
             // 

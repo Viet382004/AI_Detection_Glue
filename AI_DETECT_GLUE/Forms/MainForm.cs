@@ -1,46 +1,38 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
-using AI_DETECT_GLUE.Services;
+using AI_DETECT_GLUE.Controllers;
+using AI_DETECT_GLUE.Helpers;
+using AI_DETECT_GLUE.Models;
 
 namespace AI_DETECT_GLUE.Forms
 {
     public partial class MainForm : Form
     {
-        private bool _isRunning = false;
         private readonly Timer _clockTimer;
-        private readonly CameraService _cameraService;
-        private RoiConfigData _roiConfig;
-        private AppSettingsData _settings;
+        private readonly MainInspectionController _controller;
 
         public MainForm()
         {
             InitializeComponent();
             SetupCycleAndStatPanels();
 
-            _settings = AppSettingsService.Load();
-            _roiConfig = RoiConfigService.Load();
-            _cameraService = new CameraService();
-            _cameraService.FrameReceived += CameraService_FrameReceived;
-            _cameraService.CameraError += CameraService_CameraError;
+            _controller = new MainInspectionController();
+            _controller.FrameReceived += Controller_FrameReceived;
+            _controller.CameraError += Controller_CameraError;
 
-            _clockTimer = new Timer();
-            _clockTimer.Interval = 1000;
-            _clockTimer.Tick += (s, e) =>
-            {
-                lblClock.Text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-            };
+            _clockTimer = new Timer { Interval = 1000 };
+            _clockTimer.Tick += (s, e) => lblClock.Text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
             _clockTimer.Start();
 
             this.FormClosing += (s, e) =>
             {
-                _cameraService.Dispose();
+                _controller.Dispose();
                 _clockTimer.Stop();
             };
 
-            LoadSampleData();
+            LoadRecentCycles();
             UpdateStatusBarIdle();
         }
 
@@ -107,12 +99,12 @@ namespace AI_DETECT_GLUE.Forms
 
         private void UpdateStatusBarIdle()
         {
-            tsslCam1.Text = $"Camera ({_settings.CameraSource}): Disconnected  |";
-            tsslSql.Text = $"SQL ({_settings.IoTTableName}): Ready  |";
+            tsslCam1.Text = $"Camera ({_controller.Settings.CameraSource}): Disconnected  |";
+            tsslSql.Text = $"SQL ({_controller.Settings.IoTTableName}): Ready  |";
             tsslFps.Text = "FPS: 0.0";
         }
 
-        private void CameraService_FrameReceived(Bitmap frame, double fps)
+        private void Controller_FrameReceived(Bitmap frame, double fps)
         {
             if (IsDisposed || !IsHandleCreated)
             {
@@ -134,7 +126,7 @@ namespace AI_DETECT_GLUE.Forms
                     picCam1.Image = frame;
                     old?.Dispose();
 
-                    tsslCam1.Text = $"Camera ({_settings.CameraSource}): Connected  |";
+                    tsslCam1.Text = $"Camera ({_controller.Settings.CameraSource}): Connected  |";
                     tsslFps.Text = $"FPS: {fps:0.0}";
                 }));
             }
@@ -144,7 +136,7 @@ namespace AI_DETECT_GLUE.Forms
             }
         }
 
-        private void CameraService_CameraError(string message)
+        private void Controller_CameraError(string message)
         {
             if (IsDisposed || !IsHandleCreated) return;
             BeginInvoke((Action)(() =>
@@ -154,16 +146,20 @@ namespace AI_DETECT_GLUE.Forms
             }));
         }
 
-        private void LoadSampleData()
+        private void LoadRecentCycles()
         {
             lblClock.Text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-
             dgvRecentCycles.Rows.Clear();
-            dgvRecentCycles.Rows.Add("20:51:12", "CYC-0104", "Có", "Hoàn thành", "OK");
-            dgvRecentCycles.Rows.Add("20:50:05", "CYC-0103", "Có", "Không", "NG2 - UV Not Run");
-            dgvRecentCycles.Rows.Add("20:48:49", "CYC-0102", "Không", "Không", "NG1 - Skip Machine");
-            dgvRecentCycles.Rows.Add("20:47:20", "CYC-0101", "Có", "Hoàn thành", "OK");
 
+            foreach (var r in _controller.GetRecentCycles())
+            {
+                dgvRecentCycles.Rows.Add(
+                    r.TEnd.ToString("HH:mm:ss"),
+                    r.CycleId,
+                    r.InMachine == EvidenceStatus.Yes ? "Có" : (r.InMachine == EvidenceStatus.No ? "Không" : "Chưa rõ"),
+                    r.UvCompleted == EvidenceStatus.Yes ? "Hoàn thành" : "Không",
+                    r.ResultDisplayText);
+            }
             StyleRecentGridRows();
         }
 
@@ -173,55 +169,36 @@ namespace AI_DETECT_GLUE.Forms
             {
                 var result = Convert.ToString(row.Cells["colResult"].Value);
                 if (result == "OK")
-                {
                     row.Cells["colResult"].Style.ForeColor = Color.FromArgb(46, 204, 113);
-                    row.Cells["colResult"].Style.Font = new Font(dgvRecentCycles.Font, FontStyle.Bold);
-                }
                 else if (result != null && result.StartsWith("NG"))
-                {
                     row.Cells["colResult"].Style.ForeColor = Color.FromArgb(231, 76, 60);
-                    row.Cells["colResult"].Style.Font = new Font(dgvRecentCycles.Font, FontStyle.Bold);
-                }
                 else
-                {
                     row.Cells["colResult"].Style.ForeColor = Color.FromArgb(241, 196, 15);
-                    row.Cells["colResult"].Style.Font = new Font(dgvRecentCycles.Font, FontStyle.Bold);
-                }
+
+                row.Cells["colResult"].Style.Font = new Font(dgvRecentCycles.Font, FontStyle.Bold);
             }
         }
 
         private void btnStartStop_Click(object sender, EventArgs e)
         {
-            if (!_isRunning)
-            {
-                StartMonitoring();
-            }
-            else
-            {
-                StopMonitoring();
-            }
+            if (!_controller.IsRunning) StartMonitoring();
+            else StopMonitoring();
         }
 
         private void StartMonitoring()
         {
-            _settings = AppSettingsService.Load();
-            _roiConfig = RoiConfigService.Load();
-
-            _isRunning = true;
+            _controller.Start();
             btnStartStop.Text = "■ STOP";
             btnStartStop.BackColor = Color.FromArgb(192, 57, 43);
             lblSystemStatus.Text = "● RUNNING";
             lblSystemStatus.ForeColor = Color.FromArgb(46, 204, 113);
             lblCycleStateValue.Text = "IDLE (Đang giám sát)";
-            tsslCam1.Text = $"Camera ({_settings.CameraSource}): Connecting...  |";
-
-            _cameraService.Start(_settings.CameraSource, _settings.TargetFps);
+            tsslCam1.Text = $"Camera ({_controller.Settings.CameraSource}): Connecting...  |";
         }
 
         private void StopMonitoring()
         {
-            _cameraService.Stop();
-            _isRunning = false;
+            _controller.Stop();
             btnStartStop.Text = "▶ START";
             btnStartStop.BackColor = Color.FromArgb(39, 174, 96);
             lblSystemStatus.Text = "● STOPPED";
@@ -235,7 +212,7 @@ namespace AI_DETECT_GLUE.Forms
             using (var form = new RoiConfigForm(picCam1.Image))
             {
                 form.ShowDialog(this);
-                _roiConfig = RoiConfigService.Load();
+                _controller.ReloadConfigs();
                 picCam1.Invalidate();
             }
         }
@@ -246,11 +223,8 @@ namespace AI_DETECT_GLUE.Forms
             {
                 if (form.ShowDialog(this) == DialogResult.OK)
                 {
-                    _settings = AppSettingsService.Load();
-                    if (!_isRunning)
-                    {
-                        UpdateStatusBarIdle();
-                    }
+                    _controller.ReloadConfigs();
+                    if (!_controller.IsRunning) UpdateStatusBarIdle();
                 }
             }
         }
@@ -265,7 +239,8 @@ namespace AI_DETECT_GLUE.Forms
 
         private void picCam1_Paint(object sender, PaintEventArgs e)
         {
-            if (_roiConfig == null) return;
+            var roi = _controller?.RoiConfig;
+            if (roi == null) return;
 
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -274,37 +249,9 @@ namespace AI_DETECT_GLUE.Forms
             int h = picCam1.Height;
             if (w <= 0 || h <= 0) return;
 
-            DrawRoiPolygon(g, "ROI_LEFT (Lấy model)", _roiConfig.RoiLeft, w, h, Color.FromArgb(52, 152, 219));
-            DrawRoiPolygon(g, "ROI_MACHINE (Cửa máy)", _roiConfig.RoiMachine, w, h, Color.FromArgb(241, 196, 15));
-            DrawRoiPolygon(g, "ROI_RIGHT (Light Guide)", _roiConfig.RoiRight, w, h, Color.FromArgb(46, 204, 113));
-        }
-
-        private void DrawRoiPolygon(Graphics g, string label, List<NormalizedPoint> normPts, int w, int h, Color color)
-        {
-            var pts = RoiConfigService.ToPixelPoints(normPts, w, h);
-            if (pts.Count < 2) return;
-
-            using (var pen = new Pen(color, 2.2f))
-            using (var fillBrush = new SolidBrush(Color.FromArgb(30, color)))
-            using (var brush = new SolidBrush(color))
-            using (var font = new Font("Segoe UI", 9F, FontStyle.Bold))
-            {
-                if (pts.Count >= 3)
-                {
-                    g.FillPolygon(fillBrush, pts.ToArray());
-                    g.DrawPolygon(pen, pts.ToArray());
-                }
-                else
-                {
-                    g.DrawLine(pen, pts[0], pts[1]);
-                }
-                g.DrawString(label, font, brush, pts[0].X + 4, Math.Max(4, pts[0].Y - 20));
-            }
-        }
-
-        private void grpCycleInfo_Enter(object sender, EventArgs e)
-        {
-
+            RoiGeometryHelper.DrawPolygonRoi(g, "ROI_LEFT (Lấy model)", roi.RoiLeft, w, h, Color.FromArgb(52, 152, 219));
+            RoiGeometryHelper.DrawPolygonRoi(g, "ROI_MACHINE (Cửa máy)", roi.RoiMachine, w, h, Color.FromArgb(241, 196, 15));
+            RoiGeometryHelper.DrawPolygonRoi(g, "ROI_RIGHT (Light Guide)", roi.RoiRight, w, h, Color.FromArgb(46, 204, 113));
         }
     }
 }

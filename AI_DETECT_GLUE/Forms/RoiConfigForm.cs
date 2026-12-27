@@ -3,12 +3,15 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
-using AI_DETECT_GLUE.Services;
+using AI_DETECT_GLUE.Controllers;
+using AI_DETECT_GLUE.Helpers;
+using AI_DETECT_GLUE.Models;
 
 namespace AI_DETECT_GLUE.Forms
 {
     public partial class RoiConfigForm : Form
     {
+        private readonly RoiConfigController _controller;
         private readonly RoiConfigData _normData;
         private string _activeRoiKey = "ROI_MACHINE";
         private Image _backgroundImage = null;
@@ -20,7 +23,9 @@ namespace AI_DETECT_GLUE.Forms
 
         public RoiConfigForm(Image currentCameraFrame = null)
         {
-            _normData = RoiConfigService.Load();
+            _controller = new RoiConfigController();
+            _normData = _controller.LoadRoi();
+
             InitializeComponent();
             cboCamera.SelectedIndex = 0;
             rbRoiMachine.Checked = true;
@@ -41,7 +46,7 @@ namespace AI_DETECT_GLUE.Forms
             {
                 if (_isDirty)
                 {
-                    RoiConfigService.Save(_normData);
+                    _controller.SaveRoi(_normData);
                     _isDirty = false;
                 }
             };
@@ -73,7 +78,7 @@ namespace AI_DETECT_GLUE.Forms
         private void UpdatePointsList()
         {
             lstPoints.Items.Clear();
-            var pts = RoiConfigService.ToPixelPoints(GetActiveNormList(), picCanvas.Width, picCanvas.Height);
+            var pts = RoiGeometryHelper.ToPixelPoints(GetActiveNormList(), picCanvas.Width, picCanvas.Height);
             for (int i = 0; i < pts.Count; i++)
             {
                 lstPoints.Items.Add($"#{i + 1}: ({pts[i].X}, {pts[i].Y})");
@@ -82,7 +87,7 @@ namespace AI_DETECT_GLUE.Forms
 
         private int FindHitPointIndex(Point location)
         {
-            var pts = RoiConfigService.ToPixelPoints(GetActiveNormList(), picCanvas.Width, picCanvas.Height);
+            var pts = RoiGeometryHelper.ToPixelPoints(GetActiveNormList(), picCanvas.Width, picCanvas.Height);
             for (int i = 0; i < pts.Count; i++)
             {
                 int dx = pts[i].X - location.X;
@@ -93,15 +98,6 @@ namespace AI_DETECT_GLUE.Forms
                 }
             }
             return -1;
-        }
-
-        private NormalizedPoint ToNormalized(Point location)
-        {
-            return new NormalizedPoint
-            {
-                X = Math.Max(0f, Math.Min(1f, (float)location.X / Math.Max(1, picCanvas.Width))),
-                Y = Math.Max(0f, Math.Min(1f, (float)location.Y / Math.Max(1, picCanvas.Height)))
-            };
         }
 
         private void picCanvas_MouseDown(object sender, MouseEventArgs e)
@@ -115,14 +111,12 @@ namespace AI_DETECT_GLUE.Forms
             {
                 if (hitIdx >= 0)
                 {
-                    // Bắt đầu kéo chỉnh sửa đỉnh đã có
                     _dragPointIndex = hitIdx;
                     if (hitIdx < lstPoints.Items.Count) lstPoints.SelectedIndex = hitIdx;
                 }
                 else
                 {
-                    // Thêm điểm mới
-                    list.Add(ToNormalized(e.Location));
+                    list.Add(RoiGeometryHelper.ToNormalizedPoint(e.Location, picCanvas.Width, picCanvas.Height));
                     _isDirty = true;
                     UpdatePointsList();
                     if (lstPoints.Items.Count > 0) lstPoints.SelectedIndex = lstPoints.Items.Count - 1;
@@ -133,7 +127,6 @@ namespace AI_DETECT_GLUE.Forms
             {
                 if (hitIdx >= 0)
                 {
-                    // Xóa đúng đỉnh vừa click chuột phải
                     list.RemoveAt(hitIdx);
                     _isDirty = true;
                     UpdatePointsList();
@@ -141,7 +134,6 @@ namespace AI_DETECT_GLUE.Forms
                 }
                 else if (list.Count > 0)
                 {
-                    // Hoàn tác đỉnh cuối
                     list.RemoveAt(list.Count - 1);
                     _isDirty = true;
                     UpdatePointsList();
@@ -159,7 +151,7 @@ namespace AI_DETECT_GLUE.Forms
                 var list = GetActiveNormList();
                 if (_dragPointIndex < list.Count)
                 {
-                    list[_dragPointIndex] = ToNormalized(e.Location);
+                    list[_dragPointIndex] = RoiGeometryHelper.ToNormalizedPoint(e.Location, picCanvas.Width, picCanvas.Height);
                     _isDirty = true;
                     int sel = _dragPointIndex;
                     UpdatePointsList();
@@ -197,46 +189,16 @@ namespace AI_DETECT_GLUE.Forms
                 g.DrawImage(_backgroundImage, 0, 0, picCanvas.Width, picCanvas.Height);
             }
 
-            DrawPolygonRoi(g, "ROI_LEFT", _normData.RoiLeft, Color.FromArgb(52, 152, 219));
-            DrawPolygonRoi(g, "ROI_MACHINE", _normData.RoiMachine, Color.FromArgb(241, 196, 15));
-            DrawPolygonRoi(g, "ROI_RIGHT", _normData.RoiRight, Color.FromArgb(46, 204, 113));
-        }
+            int w = picCanvas.Width;
+            int h = picCanvas.Height;
+            int highlightIdx = _hoverPointIndex >= 0 ? _hoverPointIndex : lstPoints.SelectedIndex;
 
-        private void DrawPolygonRoi(Graphics g, string key, List<NormalizedPoint> normPts, Color color)
-        {
-            var pts = RoiConfigService.ToPixelPoints(normPts, picCanvas.Width, picCanvas.Height);
-            if (pts.Count == 0) return;
-
-            bool isActive = (key == _activeRoiKey);
-            using (var pen = new Pen(color, isActive ? 3f : 1.8f))
-            using (var fillBrush = new SolidBrush(Color.FromArgb(isActive ? 45 : 20, color)))
-            using (var pointBrush = new SolidBrush(color))
-            using (var font = new Font("Segoe UI", 9F, FontStyle.Bold))
-            {
-                if (pts.Count >= 3)
-                {
-                    g.FillPolygon(fillBrush, pts.ToArray());
-                    g.DrawPolygon(pen, pts.ToArray());
-                }
-                else if (pts.Count == 2)
-                {
-                    g.DrawLine(pen, pts[0], pts[1]);
-                }
-
-                for (int i = 0; i < pts.Count; i++)
-                {
-                    var p = pts[i];
-                    bool isSelectedOrHover = isActive && (i == _hoverPointIndex || i == lstPoints.SelectedIndex);
-                    int r = isSelectedOrHover ? 6 : 4;
-                    g.FillEllipse(pointBrush, p.X - r, p.Y - r, r * 2, r * 2);
-                    if (isSelectedOrHover)
-                    {
-                        g.DrawEllipse(Pens.White, p.X - r - 1, p.Y - r - 1, (r + 1) * 2, (r + 1) * 2);
-                    }
-                }
-
-                g.DrawString(key, font, pointBrush, pts[0].X + 4, Math.Max(4, pts[0].Y - 20));
-            }
+            RoiGeometryHelper.DrawPolygonRoi(g, "ROI_LEFT", _normData.RoiLeft, w, h,
+                Color.FromArgb(52, 152, 219), _activeRoiKey == "ROI_LEFT", highlightIdx, true);
+            RoiGeometryHelper.DrawPolygonRoi(g, "ROI_MACHINE", _normData.RoiMachine, w, h,
+                Color.FromArgb(241, 196, 15), _activeRoiKey == "ROI_MACHINE", highlightIdx, true);
+            RoiGeometryHelper.DrawPolygonRoi(g, "ROI_RIGHT", _normData.RoiRight, w, h,
+                Color.FromArgb(46, 204, 113), _activeRoiKey == "ROI_RIGHT", highlightIdx, true);
         }
 
         private void btnClearRoi_Click(object sender, EventArgs e)
@@ -283,29 +245,25 @@ namespace AI_DETECT_GLUE.Forms
 
         private void btnCaptureCam_Click(object sender, EventArgs e)
         {
-            var settings = AppSettingsService.Load();
-            using (var cam = new CameraService())
+            var bmp = _controller.CaptureCameraFrame(out string camSource);
+            if (bmp == null)
             {
-                var bmp = cam.CaptureSingleFrame(settings.CameraSource);
-                if (bmp == null)
-                {
-                    MessageBox.Show(
-                        $"Không chụp được ảnh từ Camera ({settings.CameraSource}). Nếu Camera đang chạy ở màn hình chính, hãy dùng ảnh hiện tại hoặc kiểm tra Camera Source.",
-                        "Camera", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-                _backgroundImage?.Dispose();
-                _backgroundImage = bmp;
-                picCanvas.Invalidate();
+                MessageBox.Show(
+                    $"Không chụp được ảnh từ Camera ({camSource}). Nếu Camera đang chạy ở màn hình chính, hãy dùng ảnh hiện tại hoặc kiểm tra Camera Source.",
+                    "Camera", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
             }
+            _backgroundImage?.Dispose();
+            _backgroundImage = bmp;
+            picCanvas.Invalidate();
         }
 
         private void btnSaveJson_Click(object sender, EventArgs e)
         {
-            RoiConfigService.Save(_normData);
+            _controller.SaveRoi(_normData);
             _isDirty = false;
             MessageBox.Show(
-                $"Đã lưu cấu hình ROI thành công vào:\n{RoiConfigService.DefaultFilePath}",
+                $"Đã lưu cấu hình ROI thành công vào:\n{_controller.RoiFilePath}",
                 "Thông báo",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
@@ -316,11 +274,6 @@ namespace AI_DETECT_GLUE.Forms
         private void btnClose_Click(object sender, EventArgs e)
         {
             this.Close();
-        }
-
-        private void picCanvas_Click(object sender, EventArgs e)
-        {
-
         }
     }
 }
