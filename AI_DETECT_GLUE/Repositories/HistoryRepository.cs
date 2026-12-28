@@ -68,6 +68,12 @@ namespace AI_DETECT_GLUE.Repositories
             }
         };
 
+        public void AddRecord(CycleRecord record)
+        {
+            if (record == null) return;
+            _sampleRecords.Insert(0, record);
+        }
+
         public List<CycleRecord> GetRecords(string resultPrefixFilter = null)
         {
             if (string.IsNullOrEmpty(resultPrefixFilter) || resultPrefixFilter == "Tất cả")

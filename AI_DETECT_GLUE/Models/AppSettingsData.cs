@@ -7,7 +7,7 @@ namespace AI_DETECT_GLUE.Models
     {
         [DataMember] public string CameraSource { get; set; } = "0";
         [DataMember] public int TargetFps { get; set; } = 30;
-        [DataMember] public string ModelPath { get; set; } = @"models\op1_model_detect.onnx";
+        [DataMember] public string ModelPath { get; set; } = @"models\best.onnx";
         [DataMember] public decimal Confidence { get; set; } = 0.50M;
         [DataMember] public decimal Iou { get; set; } = 0.45M;
         [DataMember] public string Provider { get; set; } = "CPU";

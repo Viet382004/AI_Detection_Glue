@@ -21,6 +21,7 @@ namespace AI_DETECT_GLUE.Forms
             _controller = new MainInspectionController();
             _controller.FrameReceived += Controller_FrameReceived;
             _controller.CameraError += Controller_CameraError;
+            _controller.CycleCompleted += Controller_CycleCompleted;
 
             _clockTimer = new Timer { Interval = 1000 };
             _clockTimer.Tick += (s, e) => lblClock.Text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
@@ -101,6 +102,7 @@ namespace AI_DETECT_GLUE.Forms
         {
             tsslCam1.Text = $"Camera ({_controller.Settings.CameraSource}): Disconnected  |";
             tsslSql.Text = $"SQL ({_controller.Settings.IoTTableName}): Ready  |";
+            tsslModel.Text = "YOLO: " + (_controller.IsModelLoaded ? "Loaded" : "Not Loaded") + "  |";
             tsslFps.Text = "FPS: 0.0";
         }
 
@@ -127,13 +129,50 @@ namespace AI_DETECT_GLUE.Forms
                     old?.Dispose();
 
                     tsslCam1.Text = $"Camera ({_controller.Settings.CameraSource}): Connected  |";
+                    tsslModel.Text = "YOLO: " + (_controller.IsModelLoaded ? "Loaded" : "Not Loaded") + "  |";
                     tsslFps.Text = $"FPS: {fps:0.0}";
+
+                    switch (_controller.CurrentState)
+                    {
+                        case CycleState.Idle:
+                            lblCycleStateValue.Text = "IDLE (Đang giám sát)";
+                            break;
+                        case CycleState.Started:
+                            lblCycleStateValue.Text = "STARTED (Model rời LEFT)";
+                            break;
+                        case CycleState.InMachine:
+                            lblCycleStateValue.Text = "IN_MACHINE (Đã vào cửa máy)";
+                            break;
+                        case CycleState.WaitIoTVerify:
+                            lblCycleStateValue.Text = "WAIT_IOT_VERIFY";
+                            break;
+                        case CycleState.Stopped:
+                            lblCycleStateValue.Text = "STOPPED";
+                            break;
+                    }
                 }));
             }
             catch
             {
                 frame.Dispose();
             }
+        }
+
+        private void Controller_CycleCompleted(CycleRecord record)
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+
+            BeginInvoke((Action)(() =>
+            {
+                lblCycleStateValue.Text = record.ResultDisplayText;
+                lblTStartValue.Text = record.TStart.ToString("HH:mm:ss.fff");
+                lblTEndValue.Text = record.TEnd.ToString("HH:mm:ss.fff");
+                lblInMachineValue.Text = record.InMachine == EvidenceStatus.Yes ? "CÓ (Camera)" :
+                    (record.InMachine == EvidenceStatus.No ? "KHÔNG" : "CHƯA RÕ");
+                lblUvIoTValue.Text = record.UvCompleted == EvidenceStatus.Yes ? "HOÀN THÀNH" :
+                    (record.UvCompleted == EvidenceStatus.No ? "KHÔNG" : "CHƯA RÕ");
+                LoadRecentCycles();
+            }));
         }
 
         private void Controller_CameraError(string message)
@@ -252,6 +291,28 @@ namespace AI_DETECT_GLUE.Forms
             RoiGeometryHelper.DrawPolygonRoi(g, "ROI_LEFT (Lấy model)", roi.RoiLeft, w, h, Color.FromArgb(52, 152, 219));
             RoiGeometryHelper.DrawPolygonRoi(g, "ROI_MACHINE (Cửa máy)", roi.RoiMachine, w, h, Color.FromArgb(241, 196, 15));
             RoiGeometryHelper.DrawPolygonRoi(g, "ROI_RIGHT (Light Guide)", roi.RoiRight, w, h, Color.FromArgb(46, 204, 113));
+
+            foreach (var detection in _controller.Detections)
+            {
+                float x = detection.Bounds.X * w / Math.Max(1, picCam1.Image?.Width ?? w);
+                float y = detection.Bounds.Y * h / Math.Max(1, picCam1.Image?.Height ?? h);
+                float boxWidth = detection.Bounds.Width * w / Math.Max(1, picCam1.Image?.Width ?? w);
+                float boxHeight = detection.Bounds.Height * h / Math.Max(1, picCam1.Image?.Height ?? h);
+
+                Color boxColor = detection.Label == "model" ? Color.FromArgb(46, 204, 113) :
+                    (detection.Label == "hand" ? Color.FromArgb(52, 152, 219) : Color.FromArgb(241, 196, 15));
+
+                using (var pen = new Pen(boxColor, 2f))
+                using (var brush = new SolidBrush(Color.FromArgb(220, Color.Black)))
+                using (var font = new Font("Segoe UI", 8.5F, FontStyle.Bold))
+                {
+                    g.DrawRectangle(pen, x, y, boxWidth, boxHeight);
+                    string text = $"{detection.Label} {detection.Confidence:P0}";
+                    var textSize = g.MeasureString(text, font);
+                    g.FillRectangle(brush, x, Math.Max(0, y - textSize.Height), textSize.Width + 6, textSize.Height);
+                    g.DrawString(text, font, Brushes.White, x + 3, Math.Max(0, y - textSize.Height));
+                }
+            }
         }
     }
 }
